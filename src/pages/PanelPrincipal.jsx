@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { 
   Users, 
   GraduationCap, 
@@ -7,25 +8,28 @@ import {
   TrendingUp,
   Calendar,
   Wifi,
-  Shield
+  Shield,
+  UserCheck,
+  DoorOpen
 } from 'lucide-react'
 import './Dashboard.css'
 
 const PanelPrincipal = () => {
-  const estadisticas = [
+  const navigate = useNavigate()
+  const [estadisticas, setEstadisticas] = useState([
     {
       titulo: 'Total Alumnos',
       valor: '0',
       icono: Users,
       color: '#667eea',
-      tendencia: '0%'
+      tendencia: '0'
     },
     {
       titulo: 'Total Maestros',
       valor: '0',
       icono: GraduationCap,
       color: '#764ba2',
-      tendencia: '0%'
+      tendencia: '0'
     },
     {
       titulo: 'Salones',
@@ -35,15 +39,88 @@ const PanelPrincipal = () => {
       tendencia: '0'
     },
     {
-      titulo: 'Accesos Hoy',
+      titulo: 'Dentro del Edificio',
       valor: '0',
-      icono: Clock,
+      icono: DoorOpen,
       color: '#4facfe',
-      tendencia: '0%'
+      tendencia: '0'
     }
-  ]
+  ])
+  const [estadisticasAsistencias, setEstadisticasAsistencias] = useState(null)
+  const [accesosRecientes, setAccesosRecientes] = useState([])
+  const [loading, setLoading] = useState(true)
 
-  const accesosRecientes = []
+  useEffect(() => {
+    cargarDatos()
+    const interval = setInterval(cargarDatos, 30000) // Actualizar cada 30 segundos
+    return () => clearInterval(interval)
+  }, [])
+
+  const cargarDatos = async () => {
+    try {
+      // Cargar estadísticas de asistencias
+      const respAsistencias = await fetch('http://localhost:5000/api/asistencias/estadisticas')
+      const dataAsistencias = await respAsistencias.json()
+      
+      if (dataAsistencias.success) {
+        const stats = dataAsistencias.estadisticas
+        setEstadisticasAsistencias(stats)
+        
+        // Cargar totales de alumnos y maestros
+        const respAlumnos = await fetch('http://localhost:5000/api/alumnos')
+        const dataAlumnos = await respAlumnos.json()
+        
+        const respMaestros = await fetch('http://localhost:5000/api/maestros')
+        const dataMaestros = await respMaestros.json()
+        
+        const respSalones = await fetch('http://localhost:5000/api/salones')
+        const dataSalones = await respSalones.json()
+        
+        setEstadisticas([
+          {
+            titulo: 'Total Alumnos',
+            valor: dataAlumnos.length || '0',
+            icono: Users,
+            color: '#667eea',
+            tendencia: `🎓 ${stats.alumnosHoy} hoy`
+          },
+          {
+            titulo: 'Total Maestros',
+            valor: dataMaestros.length || '0',
+            icono: GraduationCap,
+            color: '#764ba2',
+            tendencia: `👨‍🏫 ${stats.maestrosHoy} hoy`
+          },
+          {
+            titulo: 'Salones',
+            valor: dataSalones.length || '0',
+            icono: Building,
+            color: '#f093fb',
+            tendencia: `🏫 Activos`
+          },
+          {
+            titulo: 'Dentro del Edificio',
+            valor: stats.dentroDelEdificio || '0',
+            icono: DoorOpen,
+            color: '#4facfe',
+            tendencia: `📊 ${stats.totalHoy} total hoy`
+          }
+        ])
+      }
+      
+      // Cargar accesos recientes
+      const respAccesos = await fetch('http://localhost:5000/api/asistencias?fecha=hoy')
+      const dataAccesos = await respAccesos.json()
+      
+      if (dataAccesos.success) {
+        setAccesosRecientes(dataAccesos.asistencias.slice(0, 5))
+      }
+    } catch (error) {
+      console.error('Error cargando datos:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <div className="dashboard">
@@ -109,40 +186,46 @@ const PanelPrincipal = () => {
         <div className="dashboard-card">
           <h2>Accesos Recientes</h2>
           <div className="recent-access">
-            {/* Verificamos si hay accesos recientes */}
-            {accesosRecientes.length === 0 ? (
-              // Si no hay accesos, mostramos un mensaje
+            {loading ? (
               <div style={{
                 textAlign: 'center',
                 padding: '40px 20px',
                 color: '#718096'
               }}>
                 <Clock size={48} style={{marginBottom: '16px'}} />
-                <p>No hay accesos registrados</p>
+                <p>Cargando datos...</p>
+              </div>
+            ) : accesosRecientes.length === 0 ? (
+              <div style={{
+                textAlign: 'center',
+                padding: '40px 20px',
+                color: '#718096'
+              }}>
+                <Clock size={48} style={{marginBottom: '16px'}} />
+                <p>No hay accesos registrados hoy</p>
                 <p style={{fontSize: '14px'}}>Los accesos aparecerán aquí cuando se registren</p>
               </div>
             ) : (
-              // Si hay accesos, los mostramos en una lista
-              accesosRecientes.map((acceso, indice) => (
-                <div key={indice} className="access-item">
-                  {/* Avatar con iniciales del nombre */}
-                  <div className="access-avatar">
-                    {acceso.nombre.split(' ').map(n => n[0]).join('')}
+              accesosRecientes.map((acceso, indice) => {
+                const horaEntrada = new Date(acceso.horaEntrada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+                return (
+                  <div key={indice} className="access-item">
+                    <div className="access-avatar">
+                      {acceso.nombre.split(' ').map(n => n[0]).join('')}
+                    </div>
+                    <div className="access-info">
+                      <h4>{acceso.nombre}</h4>
+                      <p>{acceso.tipo === 'alumno' ? '🎓 Alumno' : '👨‍🏫 Maestro'} • {acceso.salonNombre}</p>
+                    </div>
+                    <div className="access-action">
+                      <span className={`action-badge ${acceso.horaSalida ? 'salida' : 'entrada'}`}>
+                        {acceso.horaSalida ? 'Salió' : 'Entrada'}
+                      </span>
+                      <p className="access-time">{horaEntrada}</p>
+                    </div>
                   </div>
-                  {/* Información del acceso */}
-                  <div className="access-info">
-                    <h4>{acceso.nombre}</h4>
-                    <p>{acceso.tipo} • {acceso.salon}</p>
-                  </div>
-                  {/* Acción y hora del acceso */}
-                  <div className="access-action">
-                    <span className={`action-badge ${acceso.accion.toLowerCase()}`}>
-                      {acceso.accion}
-                    </span>
-                    <p className="access-time">{acceso.hora}</p>
-                  </div>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
         </div>
@@ -151,22 +234,21 @@ const PanelPrincipal = () => {
         <div className="dashboard-card">
           <h2>Acciones Rápidas</h2>
           <div className="quick-actions">
-            {/* Botones para acceder rápidamente a funciones importantes */}
-            <button className="quick-action-btn">
+            <button className="quick-action-btn" onClick={() => navigate('/registrar-alumno')}>
               <Users size={20} />
               <span>Registrar Alumno</span>
             </button>
-            <button className="quick-action-btn">
+            <button className="quick-action-btn" onClick={() => navigate('/registrar-maestro')}>
               <GraduationCap size={20} />
               <span>Registrar Maestro</span>
             </button>
-            <button className="quick-action-btn">
+            <button className="quick-action-btn" onClick={() => navigate('/registrar-salon')}>
               <Building size={20} />
               <span>Registrar Salón</span>
             </button>
-            <button className="quick-action-btn">
-              <Clock size={20} />
-              <span>Ver Reportes</span>
+            <button className="quick-action-btn" onClick={() => navigate('/asistencias')}>
+              <UserCheck size={20} />
+              <span>Asistencias</span>
             </button>
           </div>
         </div>

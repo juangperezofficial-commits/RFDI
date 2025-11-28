@@ -11,17 +11,17 @@ const RegistrarMaestro = () => {
     telefono: '',
     departamento: '',
     especialidad: '',
-    empleado_id: '',
+    matricula: '',
     nfc_id: ''
   })
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState({ type: '', text: '' })
+  const [leyendoRFID, setLeyendoRFID] = useState(false)
 
   const departamentos = [
     'Sistemas Computacionales',
     'Ingeniería Industrial',
-    'Ingeniería Civil',
-    'Ciencias Básicas',
-    'Administración',
-    'Electromecánica'
+    'Gestión Empresarial'
   ]
 
   const handleInputChange = (e) => {
@@ -32,19 +32,121 @@ const RegistrarMaestro = () => {
     }))
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    console.log('Datos del maestro:', formData)
-    alert('Maestro registrado exitosamente')
+    setLoading(true)
+    setMessage({ type: '', text: '' })
+    
+    try {
+      const maestroData = {
+        nombre: `${formData.nombre} ${formData.apellido}`,
+        departamento: formData.departamento,
+        especialidad: formData.especialidad,
+        matricula: formData.matricula,
+        email: formData.email,
+        telefono: formData.telefono,
+        rfid: formData.nfc_id
+      }
+      
+      console.log('📤 Datos enviados:', maestroData)
+      
+      const respuesta = await fetch('http://localhost:5000/api/maestros', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(maestroData)
+      })
+      
+      const data = await respuesta.json()
+      
+      if (respuesta.ok) {
+        setMessage({ type: 'success', text: '✅ Maestro registrado exitosamente' })
+        console.log('Maestro guardado:', data)
+        setFormData({
+          nombre: '',
+          apellido: '',
+          email: '',
+          telefono: '',
+          departamento: '',
+          especialidad: '',
+          matricula: '',
+          nfc_id: ''
+        })
+        setTimeout(() => setMessage({ type: '', text: '' }), 10000)
+      } else {
+        setMessage({ 
+          type: 'error', 
+          text: `❌ ${data.message}${data.detalle ? ': ' + data.detalle : ''}`
+        })
+      }
+    } catch (error) {
+      console.error('Error:', error)
+      setMessage({ 
+        type: 'error', 
+        text: '❌ Error de conexión. Verifica que el backend esté corriendo'
+      })
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleNFCScan = () => {
-    const nfcId = 'NFC' + Math.random().toString(36).substr(2, 9).toUpperCase()
-    setFormData(prev => ({
-      ...prev,
-      nfc_id: nfcId
-    }))
-    alert('Tarjeta NFC leída exitosamente: ' + nfcId)
+
+  const limpiarFormulario = () => {
+    setFormData({
+      nombre: '',
+      apellido: '',
+      email: '',
+      telefono: '',
+      departamento: '',
+      especialidad: '',
+      matricula: '',
+      nfc_id: ''
+    })
+    // No limpiar el mensaje aquí para que se vea el mensaje de éxito
+  }
+
+  const leerTarjetaRFID = async () => {
+    setLeyendoRFID(true)
+    setMessage({ type: 'info', text: '🔍 Acerca la tarjeta al lector RFID...' })
+    
+    try {
+      const respuesta = await fetch('http://localhost:5000/api/esp32/wait-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeout: 30000 })
+      })
+      
+      const data = await respuesta.json()
+      
+      if (data.success && data.rfid) {
+        // Si el backend ya encontró un usuario, significa que está registrado
+        if (data.usuario) {
+          const tipoUsuario = data.usuario.tipo === 'alumno' ? 'alumno' : 'maestro'
+          setMessage({ 
+            type: 'error', 
+            text: `⚠️ Esta tarjeta ya está registrada para el ${tipoUsuario}: ${data.usuario.nombre}` 
+          })
+          setLeyendoRFID(false)
+          return
+        }
+        
+        // Si no tiene usuario, es una tarjeta nueva, autocompletar el campo RFID
+        setFormData(prev => ({
+          ...prev,
+          nfc_id: data.rfid
+        }))
+        setMessage({ type: 'success', text: '✅ Tarjeta RFID detectada correctamente' })
+        setTimeout(() => setMessage({ type: '', text: '' }), 3000)
+      } else {
+        setMessage({ type: 'error', text: data.message || '❌ No se detectó ninguna tarjeta' })
+      }
+    } catch (error) {
+      console.error('Error:', error)
+      setMessage({ type: 'error', text: '❌ Error al leer tarjeta RFID' })
+    } finally {
+      setLeyendoRFID(false)
+    }
   }
 
   return (
@@ -54,11 +156,22 @@ const RegistrarMaestro = () => {
           <h1>Registrar Maestro</h1>
           <p>Registra un nuevo maestro en el sistema</p>
         </div>
-        <button type="button" className="nfc-scan-btn" onClick={handleNFCScan}>
-          <CreditCard size={20} />
-          Leer Tarjeta NFC
-        </button>
       </div>
+
+      {message.text && (
+        <div className={`alert alert-${message.type}`} style={{
+          padding: '16px 24px',
+          marginBottom: '24px',
+          borderRadius: '12px',
+          background: message.type === 'success' ? 'rgba(72, 187, 120, 0.1)' : 'rgba(229, 62, 62, 0.1)',
+          border: `2px solid ${message.type === 'success' ? '#48bb78' : '#e53e3e'}`,
+          color: message.type === 'success' ? '#22543d' : '#742a2a',
+          fontWeight: '500',
+          animation: 'slideInRight 0.3s ease'
+        }}>
+          {message.text}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="form">
         <div className="form-grid">
@@ -153,36 +266,69 @@ const RegistrarMaestro = () => {
             </div>
 
             <div className="input-group">
-              <label htmlFor="empleado_id">ID Empleado</label>
+              <label htmlFor="especialidad">Especialidad</label>
+              <div className="input-wrapper">
+                <BookOpen size={20} className="input-icon" />
+                <input
+                  type="text"
+                  id="especialidad"
+                  name="especialidad"
+                  value={formData.especialidad}
+                  onChange={handleInputChange}
+                  placeholder="Ej: Matemáticas, Programación"
+                />
+              </div>
+            </div>
+
+            <div className="input-group">
+              <label htmlFor="matricula">Matrícula</label>
               <div className="input-wrapper">
                 <CreditCard size={20} className="input-icon" />
                 <input
                   type="text"
-                  id="empleado_id"
-                  name="empleado_id"
-                  value={formData.empleado_id}
+                  id="matricula"
+                  name="matricula"
+                  value={formData.matricula}
                   onChange={handleInputChange}
-                  placeholder="Número de empleado"
+                  placeholder="Número de matrícula"
                   required
                 />
               </div>
             </div>
 
             <div className="input-group">
-              <label htmlFor="nfc_id">ID Tarjeta NFC</label>
-              <div className="input-wrapper nfc-input">
-                <CreditCard size={20} className="input-icon" />
-                <input
-                  type="text"
-                  id="nfc_id"
-                  name="nfc_id"
-                  value={formData.nfc_id}
-                  onChange={handleInputChange}
-                  placeholder="Acerca la tarjeta NFC"
-                  readOnly
-                />
-                <button type="button" className="nfc-scan-small-btn" onClick={handleNFCScan}>
-                  Leer
+              <label htmlFor="nfc_id">ID Tarjeta RFID</label>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                <div className="input-wrapper" style={{ flex: 1 }}>
+                  <CreditCard size={20} className="input-icon" />
+                  <input
+                    type="text"
+                    id="nfc_id"
+                    name="nfc_id"
+                    value={formData.nfc_id}
+                    onChange={handleInputChange}
+                    placeholder="Pega aquí el UID de la tarjeta"
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={leerTarjetaRFID}
+                  disabled={leyendoRFID || loading}
+                  style={{
+                    padding: '12px 20px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: leyendoRFID ? '#cbd5e0' : '#3b82f6',
+                    color: 'white',
+                    cursor: leyendoRFID ? 'not-allowed' : 'pointer',
+                    fontWeight: '600',
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.2s',
+                    minWidth: '150px'
+                  }}
+                >
+                  {leyendoRFID ? '⏳ Esperando...' : '🏷️ Leer RFID'}
                 </button>
               </div>
             </div>
@@ -190,13 +336,22 @@ const RegistrarMaestro = () => {
         </div>
 
         <div className="form-actions">
-          <button type="button" className="btn btn-secondary">
+          <button 
+            type="button" 
+            className="btn btn-secondary"
+            onClick={limpiarFormulario}
+            disabled={loading}
+          >
             <X size={20} />
             Limpiar
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button 
+            type="submit" 
+            className="btn btn-primary"
+            disabled={loading}
+          >
             <Save size={20} />
-            Registrar Maestro
+            {loading ? 'Registrando...' : 'Registrar Maestro'}
           </button>
         </div>
       </form>
